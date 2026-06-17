@@ -17,7 +17,11 @@
 <body>
 <div id="layout">
   <nav id="sidebar">
-    <h1>NEET Questions</h1>
+    <div id="sidebar-head">
+      <h1>NEET Questions</h1>
+      <button id="sidebar-collapse" class="icon-btn" type="button"
+              title="Collapse sidebar" aria-label="Collapse sidebar" aria-expanded="true">&#10094;</button>
+    </div>
     <div id="mode-toggle">
       <button id="mode-category" class="active">By subject</button>
       <button id="mode-paper">By paper</button>
@@ -28,7 +32,14 @@
     <div id="nav-status"></div>
   </nav>
   <main id="content">
+    <button id="sidebar-expand" class="icon-btn" type="button"
+            title="Show sidebar" aria-label="Show sidebar">&#10095;</button>
     <div id="question-header"></div>
+    <nav id="question-nav" hidden>
+      <button id="nav-prev" type="button">&#8592; Prev</button>
+      <span id="nav-position"></span>
+      <button id="nav-next" type="button">Next &#8594;</button>
+    </nav>
     <div id="question-image-wrap"><img id="question-image" alt="question"></div>
     <details id="question-text-wrap"><summary>Extracted text <span id="text-source"></span></summary>
       <pre id="question-text"></pre>
@@ -36,15 +47,27 @@
     <div id="placeholder">Select a question to view it.</div>
   </main>
   <aside id="chat-panel">
-    <div id="chat-header">
-      <span>Study Help</span>
-      <span>
+    <div id="chat-resize" title="Drag to resize" role="separator" aria-orientation="vertical"></div>
+    <div id="chat-header" class="section-header">
+      <button id="chat-toggle" class="collapse-toggle" type="button"
+              aria-expanded="true" aria-controls="chat-messages" title="Collapse messages">
+        <span class="chevron" aria-hidden="true">&#9662;</span>Study Help
+      </button>
+      <span class="header-actions">
         <button id="chat-stop" title="Stop response" disabled hidden>&#9632;</button>
         <button id="chat-reset" title="Start over">&#10227;</button>
       </span>
     </div>
     <div id="chat-messages"></div>
-    <div id="bubble-bar"></div>
+    <div id="bubble-section" hidden>
+      <div id="bubble-header" class="section-header">
+        <button id="bubble-toggle" class="collapse-toggle" type="button"
+                aria-expanded="true" aria-controls="bubble-bar" title="Collapse quick help">
+          <span class="chevron" aria-hidden="true">&#9662;</span>Quick help
+        </button>
+      </div>
+      <div id="bubble-bar"></div>
+    </div>
     <form id="chat-form" hidden>
       <textarea id="chat-input" rows="2" placeholder="Ask anything... (Enter to send, Shift+Enter for newline)"></textarea>
       <button id="chat-send" type="submit">Send</button>

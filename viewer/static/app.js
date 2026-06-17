@@ -96,6 +96,7 @@ function renderGrid() {
     grid.appendChild(b);
   }
   $("nav-status").textContent = `${qs.length} questions`;
+  renderQuestionNav();   // current question's position depends on the active filter
 }
 
 // ---------- question view -------------------------------------------------
@@ -112,6 +113,7 @@ async function selectQuestion(paper, number) {
   $("placeholder").style.display = "none";
   $("question-header").textContent =
     `Q${q.number} - ${q.category} - ${q.paper_title}`;
+  renderQuestionNav();
   const img = $("question-image");
   img.src = `/img/${paper}/${q.image}`;
   img.classList.remove("zoomed");
@@ -127,6 +129,33 @@ async function selectQuestion(paper, number) {
 }
 
 $("question-image").onclick = () => $("question-image").classList.toggle("zoomed");
+
+// Prev/next walk visibleQuestions() — the same filtered, ordered list the grid shows,
+// so navigation always matches the current subject/paper view.
+function navTo(delta) {
+  if (!state.current) return;
+  const qs = visibleQuestions();
+  const idx = qs.findIndex(
+    (q) => q.paper === state.current.paper && q.number === state.current.number);
+  const target = idx < 0 ? null : qs[idx + delta];
+  if (target) selectQuestion(target.paper, target.number);
+}
+
+function renderQuestionNav() {
+  const nav = $("question-nav");
+  if (!nav) return;
+  const qs = state.current ? visibleQuestions() : [];
+  const idx = state.current
+    ? qs.findIndex((q) => q.paper === state.current.paper && q.number === state.current.number)
+    : -1;
+  if (idx < 0) { nav.hidden = true; return; }   // no question, or current not in this view
+  nav.hidden = false;
+  $("nav-prev").disabled = idx <= 0;
+  $("nav-next").disabled = idx >= qs.length - 1;
+  $("nav-prev").onclick = () => navTo(-1);
+  $("nav-next").onclick = () => navTo(1);
+  $("nav-position").textContent = `${idx + 1} / ${qs.length}`;
+}
 
 // ---------- chat ----------------------------------------------------------
 
@@ -206,8 +235,9 @@ function followupsOf(nodeId) {
 
 function renderBubbles(nodes, { showBack = false } = {}) {
   const bar = $("bubble-bar");
+  const section = $("bubble-section");
   bar.innerHTML = "";
-  if (!state.current || !nodes) return;
+  if (!state.current || !nodes) { section.hidden = true; return; }
   if (showBack) {
     const back = document.createElement("button");
     back.className = "bubble-back";
@@ -222,6 +252,106 @@ function renderBubbles(nodes, { showBack = false } = {}) {
     b.onclick = () => clickBubble(node);
     bar.appendChild(b);
   }
+  // the section header is always present, so hide the whole section (not just the
+  // empty bar) when there are no bubbles to show — otherwise a lone "Quick help" shows.
+  section.hidden = bar.children.length === 0;
+}
+
+// localStorage access THROWS (SecurityError) when site data is blocked or the
+// context is sandboxed — accessing it must never crash the app, so both reads
+// and writes are guarded. Persistence is a nicety; rendering is not optional.
+const safeStore = {
+  get(k) { try { return localStorage.getItem(k); } catch (_) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch (_) { /* storage blocked */ } },
+};
+
+// Each collapsible section toggles a class on #chat-panel that the CSS keys off;
+// state persists per-section so a student's preference survives navigation/reload.
+function setupCollapse(toggleId, panelClass, storageKey) {
+  const btn = $(toggleId);
+  const panel = $("chat-panel");
+  if (!btn || !panel) return;   // markup absent: skip silently, don't break startup
+  const apply = (collapsed) => {
+    panel.classList.toggle(panelClass, collapsed);
+    btn.setAttribute("aria-expanded", String(!collapsed));
+  };
+  let collapsed = safeStore.get(storageKey) === "1";
+  apply(collapsed);
+  btn.onclick = () => {
+    collapsed = !collapsed;
+    apply(collapsed);
+    safeStore.set(storageKey, collapsed ? "1" : "0");
+  };
+}
+// Drag the chat panel's left edge to resize it. Width lives in --chat-w on #layout;
+// clamped to [MIN, 70% of viewport] so it can't swallow the page or vanish.
+function setupChatResize() {
+  const handle = $("chat-resize");
+  const layout = $("layout");
+  if (!handle || !layout) return;
+  const MIN = 300;
+  const clampW = (px) => Math.max(MIN, Math.min(px, Math.round(window.innerWidth * 0.7)));
+  const setW = (px) => layout.style.setProperty("--chat-w", clampW(px) + "px");
+  const stored = parseInt(safeStore.get("neet.chatWidth"), 10);
+  if (stored) setW(stored);
+  let dragging = false;
+  handle.addEventListener("pointerdown", (e) => {
+    dragging = true;
+    handle.classList.add("active");
+    layout.classList.add("dragging");
+    handle.setPointerCapture(e.pointerId);
+    e.preventDefault();
+  });
+  handle.addEventListener("pointermove", (e) => {
+    if (dragging) setW(window.innerWidth - e.clientX);   // panel is rightmost: width = distance from right edge
+  });
+  const end = () => {
+    if (!dragging) return;
+    dragging = false;
+    handle.classList.remove("active");
+    layout.classList.remove("dragging");
+    safeStore.set("neet.chatWidth", parseInt(layout.style.getPropertyValue("--chat-w"), 10) || "");
+  };
+  handle.addEventListener("pointerup", end);
+  handle.addEventListener("pointercancel", end);
+  // a narrower window must re-clamp a previously-saved wide panel
+  window.addEventListener("resize", () => {
+    const cur = parseInt(layout.style.getPropertyValue("--chat-w"), 10);
+    if (cur) setW(cur);
+  });
+}
+
+// Collapse the sidebar to reclaim width; a floating button brings it back.
+function setupSidebarCollapse() {
+  const layout = $("layout");
+  const collapseBtn = $("sidebar-collapse");
+  const expandBtn = $("sidebar-expand");
+  if (!layout || !collapseBtn || !expandBtn) return;
+  const apply = (collapsed) => {
+    layout.classList.toggle("sidebar-collapsed", collapsed);
+    collapseBtn.setAttribute("aria-expanded", String(!collapsed));
+  };
+  apply(safeStore.get("neet.sidebarCollapsed") === "1");
+  const set = (collapsed) => { apply(collapsed); safeStore.set("neet.sidebarCollapsed", collapsed ? "1" : "0"); };
+  collapseBtn.onclick = () => set(true);
+  expandBtn.onclick = () => set(false);
+}
+
+// A failure in this aux wiring must not take down question rendering (init runs below).
+try {
+  setupCollapse("chat-toggle", "collapsed-messages", "neet.collapse.messages");
+  setupCollapse("bubble-toggle", "collapsed-bubbles", "neet.collapse.bubbles");
+  setupChatResize();
+  setupSidebarCollapse();
+  // ←/→ arrows page through questions, except while typing in a field
+  document.addEventListener("keydown", (e) => {
+    const t = e.target;
+    if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+    if (e.key === "ArrowLeft") navTo(-1);
+    else if (e.key === "ArrowRight") navTo(1);
+  });
+} catch (e) {
+  console.error("ui wiring failed (continuing without it):", e);
 }
 
 function isCurrent(q) {
